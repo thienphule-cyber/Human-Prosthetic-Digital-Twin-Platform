@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Human–Prosthetic Digital Twin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Human–Prosthetic Digital Twin</h1>
+      <p class="sub">Biological response of the body to an attached prosthetic arm · Phase 1</p>
+    </div>
+    <span id="server-badge" class="badge">server: checking…</span>
+  </header>
+
+  <div class="banner" role="note">
+    <strong>Research tool.</strong> The score is a relative design-comparison index, not a clinical prediction.
+    Many model constants are placeholders and most of the literature is lower-limb. See the Evidence tab.
+  </div>
+
+  <main class="layout">
+    <!-- ===================== INPUTS ===================== -->
+    <aside class="inputs" aria-label="Simulation inputs">
+      <form id="sim-form" novalidate autocomplete="off">
+
+        <details class="group" open>
+          <summary>Residual limb</summary>
+          <div class="group-body field-grid">
+            <label>Length (mm)
+              <input id="limb-length" type="number" min="30" max="500" step="1" required></label>
+            <label>Bone radius (mm)
+              <input id="limb-bone" type="number" min="3" max="30" step="0.5" required></label>
+            <label>Muscle thickness (mm)
+              <input id="limb-muscle" type="number" min="2" max="60" step="0.5" required></label>
+            <label>Fat thickness (mm)
+              <input id="limb-fat" type="number" min="0.5" max="40" step="0.5" required></label>
+            <label>Skin thickness (mm)
+              <input id="limb-skin" type="number" min="0.5" max="6" step="0.1" required></label>
+            <label>Bone density (g/cm³)
+              <input id="limb-density" type="number" min="0.01" max="1.73" step="0.01" required></label>
+          </div>
+        </details>
+
+        <details class="group">
+          <summary>Prosthetic arm</summary>
+          <div class="group-body">
+            <label>Arm model
+              <select id="arm-mode">
+                <option value="default">Default myoelectric forearm (placeholder masses)</option>
+                <option value="custom">Custom components</option>
+              </select>
+            </label>
+            <div id="arm-wrap" hidden>
+              <p class="hint">Position is measured from the socket mid-length, positive distal.</p>
+              <div id="arm-editor"></div>
+            </div>
+          </div>
+        </details>
+
+        <details class="group" open>
+          <summary>Attachment and socket</summary>
+          <div class="group-body">
+            <label>Attachment method <select id="attachment"></select></label>
+            <p id="attachment-info" class="hint"></p>
+            <div class="field-grid">
+              <label>Liner <select id="liner"></select></label>
+              <label>Sock plies
+                <input id="sock-plies" type="number" min="0" max="10" step="1" value="0" required></label>
+              <label>Interference (mm)
+                <input id="interference" type="number" min="0" max="15" step="0.1" placeholder="method default"></label>
+              <label>Implant radius (mm)
+                <input id="implant-radius" type="number" min="1.1" max="20" step="0.5" placeholder="default"></label>
+              <label>Pivot offset (mm)
+                <input id="pivot-offset" type="number" min="0" max="600" step="5" placeholder="half limb length"></label>
+              <label>Bony prominences
+                <select id="hotspot-mode">
+                  <option value="default">Default sites</option>
+                  <option value="none">None</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint">Implant radius applies to bone-anchored arms only. Hotspot angles and positions are in the socket frame (z: negative = distal, positive = proximal).</p>
+            <div id="hotspot-wrap" hidden><div id="hotspot-editor"></div></div>
+          </div>
+        </details>
+
+        <details class="group" open>
+          <summary>Motion and payload</summary>
+          <div class="group-body">
+            <p class="hint">Each segment holds a limb angle (0° = hanging down, 90° = horizontal) and a payload. The list repeats.</p>
+            <div id="segment-editor"></div>
+            <div class="field-grid">
+              <label>Repeat <input id="repeat" type="number" min="1" max="500" step="1" required></label>
+              <label>Time step (s) <input id="dt" type="number" min="0.05" max="5" step="0.05" required></label>
+              <label>Transition ramp (s) <input id="ramp" type="number" min="0.1" max="60" step="0.1" required></label>
+            </div>
+            <p id="motion-info" class="hint"></p>
+          </div>
+        </details>
+
+        <details class="group">
+          <summary>Environment and options</summary>
+          <div class="group-body field-grid">
+            <label>Ambient (°C)
+              <input id="ambient" type="number" min="-20" max="50" step="1" required></label>
+            <label>Muscle heat multiplier
+              <input id="activity" type="number" min="0.5" max="6" step="0.1" required></label>
+            <label>Thermal step (s)
+              <input id="dt-thermal" type="number" min="1" max="30" step="1" required></label>
+            <label>Bone simulation (days)
+              <input id="bone-days" type="number" min="1" max="3650" step="1" required></label>
+            <label class="check"><input id="couple-volume" type="checkbox"> Volume feedback (slower)</label>
+            <label class="check"><input id="include-bone" type="checkbox"> Include bone adaptation</label>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button id="btn-run" class="btn primary" type="submit">Run simulation</button>
+          <button id="btn-preview" class="btn" type="button">Preview loads</button>
+          <button id="btn-compare" class="btn" type="button">Compare attachments</button>
+          <button id="btn-reset" class="btn ghost" type="button">Reset</button>
+          <button id="btn-cancel" class="btn ghost" type="button" hidden>Cancel</button>
+        </div>
+      </form>
+    </aside>
+
+    <!-- ===================== RESULTS ===================== -->
+    <section class="results" aria-label="Results">
+      <div id="status" class="status" role="status" aria-live="polite">Loading defaults…</div>
+
+      <div class="tabs" role="tablist" aria-label="Result views">
+        <button role="tab" id="tab-btn-overview" aria-controls="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
+        <button role="tab" id="tab-btn-loads" aria-controls="tab-loads" aria-selected="false" data-tab="loads">Loads</button>
+        <button role="tab" id="tab-btn-interface" aria-controls="tab-interface" aria-selected="false" data-tab="interface">Interface</button>
+        <button role="tab" id="tab-btn-biology" aria-controls="tab-biology" aria-selected="false" data-tab="biology">Biology</button>
+        <button role="tab" id="tab-btn-evidence" aria-controls="tab-evidence" aria-selected="false" data-tab="evidence">Evidence</button>
+        <button role="tab" id="tab-btn-compare" aria-controls="tab-compare" aria-selected="false" data-tab="compare">Compare</button>
+      </div>
+
+      <div id="tab-overview" role="tabpanel" aria-labelledby="tab-btn-overview"><div class="empty">Run a simulation to see the compatibility assessment.</div></div>
+      <div id="tab-loads" role="tabpanel" aria-labelledby="tab-btn-loads" hidden><div class="empty">Run a simulation or preview the loads.</div></div>
+      <div id="tab-interface" role="tabpanel" aria-labelledby="tab-btn-interface" hidden><div class="empty">Run a simulation to see interface pressure and shear.</div></div>
+      <div id="tab-biology" role="tabpanel" aria-labelledby="tab-btn-biology" hidden><div class="empty">Run a simulation to see the biological response.</div></div>
+      <div id="tab-evidence" role="tabpanel" aria-labelledby="tab-btn-evidence" hidden><div class="empty">Run a simulation to see literature checks and evidence.</div></div>
+      <div id="tab-compare" role="tabpanel" aria-labelledby="tab-btn-compare" hidden>
+        <div class="block">
+          <h2>Attachment methods to compare</h2>
+          <div id="compare-methods" class="method-list"></div>
+          <label class="check"><input id="compare-volume" type="checkbox"> Include volume feedback (much slower)</label>
+          <p class="hint">Uses the limb, arm, liner, motion and environment from the form. Press "Compare attachments" to run.</p>
+        </div>
+        <div id="compare-results"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

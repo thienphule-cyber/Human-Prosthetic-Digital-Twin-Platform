@@ -1,0 +1,49 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# --- Virtual environments ---
+.venv/
+venv/
+env/
+
+# --- Local server state (start.sh / stop.sh) ---
+.run/
+*.log
+*.pid
+
+# --- Secrets / local config ---
+.env
+.env.*
+!.env.example
+
+# --- Tests and tooling caches ---
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Local outputs (keep out of git unless intentionally versioned) ---
+outputs/
+results/
+exports/
+*.tmp
+
+# --- Large or private data (subject scans, measurements) ---
+data/private/
+*.dcm
+*.nii
+*.nii.gz
