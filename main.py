@@ -31,14 +31,14 @@ import time
 from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import numpy as np
 import scipy
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -56,6 +56,7 @@ from simulation.prosthetic import (
     ProstheticArm,
     ProstheticSystem,
 )
+from simulation import constraints as cons_mod
 
 logger = logging.getLogger("digital_twin")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -246,6 +247,48 @@ def _prepare(req: SimulateRequest, max_samples: int):
     return limb, system, motion
 
 
+class BudgetIn(_Strict):
+    dynamic_factor: float = Field(1.0, ge=1.0, le=5.0, description="multiplier on the static loads")
+    mass_cap_kg: float = Field(10.0, ge=1.0, le=30.0)
+    pressure_limit_kpa: Optional[float] = Field(None, ge=10.0, le=200.0, description="null = 100 kPa literature guideline")
+
+
+class ExportRequest(SimulateRequest):
+    anthropometry: dict[str, Optional[float]] = Field(
+        default_factory=dict, description="intact-side dimensions (m) and joint limits (deg); unknown keys are rejected")
+    budget: BudgetIn = Field(default_factory=BudgetIn)
+    include_simulation: bool = True
+    format: Literal["json", "csv", "md", "zip"] = "json"
+
+
+def _build_phase2_report(req: ExportRequest) -> dict:
+    limb, system, motion = _prepare(req, MAX_SAMPLES)
+    env, b = req.environment, req.budget
+    options = cons_mod.BudgetOptions(
+        dynamic_factor=b.dynamic_factor,
+        mass_cap_kg=b.mass_cap_kg,
+        pressure_limit_pa=cfg.PRESSURE_SAFE_GUIDELINE.value if b.pressure_limit_kpa is None else b.pressure_limit_kpa * 1e3,
+    )
+    res = compat = None
+    if req.include_simulation:
+        socket = system.socket_fit(limb)
+        load = system.load_profile(limb, motion)
+        bone = None
+        if env.include_bone:
+            dt_days = 1.0 if env.bone_days <= 1000.0 else env.bone_days / 1000.0
+            bone = system.bone_scenario(motion, limb, days=env.bone_days, dt_days=dt_days)
+        activity = None
+        if abs(env.activity_multiplier - 1.0) > 1e-9:
+            activity = np.full_like(motion.time_s, env.activity_multiplier)
+        res = evaluate(limb, socket, load, ambient_c=env.ambient_c, activity=activity,
+                    dt_thermal_s=env.dt_thermal_s, couple_volume=env.couple_volume, bone=bone)
+        compat = assess(res, system)
+    return cons_mod.build_report(
+        limb, system, motion, anthropometry=req.anthropometry, ambient_c=env.ambient_c,
+        activity=env.activity_multiplier, options=options, bio_result=res, compat=compat,
+        software_version=APP_VERSION)
+
+
 # ============================================================================
 # Response helpers
 # ============================================================================
@@ -302,7 +345,7 @@ app = FastAPI(
                 "Constants marked ASSUMED in the model files are placeholders: use results for relative comparison.",
 )
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
-                allow_credentials=False)
+                allow_credentials=False, expose_headers=["Content-Disposition"])
 
 
 @app.exception_handler(ValueError)
@@ -456,6 +499,35 @@ def compare_endpoint(req: CompareRequest) -> JSONResponse:
         "meta": {"methods": [m.value for m in methods], "n_samples": int(motion.time_s.size),
                 "elapsed_s": round(elapsed, 3), "version": APP_VERSION},
     }))
+
+
+@app.post("/api/constraints")
+def constraints_endpoint(req: ExportRequest) -> JSONResponse:
+    """Phase 2 design inputs as JSON (constraints, load/heat budgets, coverage, gaps)."""
+    t0 = time.perf_counter()
+    with _simulation_slot():
+        report = _build_phase2_report(req)
+    logger.info("constraints: %.2f s", time.perf_counter() - t0)
+    return JSONResponse(_clean(report))
+
+
+@app.post("/api/export")
+def export_endpoint(req: ExportRequest) -> Response:
+    """Same report as a downloadable file: json | csv | md | zip (package with a MATLAB loader)."""
+    t0 = time.perf_counter()
+    with _simulation_slot():
+        report = _build_phase2_report(req)
+    logger.info("export %s: %.2f s", req.format, time.perf_counter() - t0)
+    if req.format == "json":
+        body, media, name = cons_mod.to_json(report).encode("utf-8"), "application/json", "phase1_report.json"
+    elif req.format == "csv":
+        body, media, name = cons_mod.to_csv(report).encode("utf-8"), "text/csv; charset=utf-8", "phase1_parameters.csv"
+    elif req.format == "md":
+        body, media, name = cons_mod.to_markdown(report).encode("utf-8"), "text/markdown; charset=utf-8", "phase1_report.md"
+    else:
+        body, media, name = cons_mod.to_zip(report), "application/zip", "phase1_package.zip"
+    return Response(content=body, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 # ----------------------------------------------------------------------------

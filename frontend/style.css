@@ -214,3 +214,4 @@ input:user-invalid { border-color: var(--bad); }
 .seg-lit { background: var(--ok); } .seg-bg { background: var(--accent); } .seg-asm { background: var(--warn); }
 .param-list { max-height: 220px; overflow: auto; margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 details.plain summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 2px; }

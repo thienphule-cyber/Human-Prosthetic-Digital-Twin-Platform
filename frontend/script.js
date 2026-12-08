@@ -576,6 +576,8 @@ function populateForm(d) {
   $('couple-volume').checked = !!e.couple_volume;
   $('include-bone').checked = !!e.include_bone;
   syncForm();
+
+  ANTHRO_FIELDS.forEach((f) => { $(`an-${f.key}`).value = ''; });
 }
 
 function syncForm() {
@@ -662,7 +664,8 @@ function setStatus(kind, html) {
   s.innerHTML = html;
 }
 function setBusy(busy) {
-  ['btn-run', 'btn-preview', 'btn-compare', 'btn-reset'].forEach((id) => { $(id).disabled = busy; });
+  ['btn-run', 'btn-preview', 'btn-compare', 'btn-reset', 'btn-export', 'btn-exp-preview',
+  'btn-dl-zip', 'btn-dl-json', 'btn-dl-csv', 'btn-dl-md'].forEach((id) => { $(id).disabled = busy; });
   $('btn-cancel').hidden = !busy;
 }
 function showTab(name) {
@@ -750,6 +753,11 @@ async function init() {
   state.editors.hotspot = makeEditor($('hotspot-editor'), HOTSPOT_FIELDS, { min: 1, max: 10 });
   state.editors.segment = makeEditor($('segment-editor'), SEGMENT_FIELDS, { min: 1, max: 50 });
 
+  buildAnthroInputs();
+  $('btn-export').addEventListener('click', () => { showTab('export'); runExportPreview(); });
+  $('btn-exp-preview').addEventListener('click', runExportPreview);
+  ['zip', 'json', 'csv', 'md'].forEach((f) => $(`btn-dl-${f}`).addEventListener('click', () => downloadExport(f)));
+
   $('sim-form').addEventListener('submit', (e) => { e.preventDefault(); runSimulation(); });
   $('sim-form').addEventListener('input', () => { if (state.defaults) updateMotionInfo(); });
   $('sim-form').addEventListener('change', () => { if (state.defaults) syncForm(); });
@@ -772,6 +780,148 @@ async function init() {
     $('server-badge').className = 'badge exceeds';
     setStatus('error', esc(e.message || String(e)));
   }
+}
+
+/* ============================== Phase 2 export ============================== */
+// div = divisor from the unit shown in the form to SI. min/max are input sanity bounds (same as the server).
+const ANTHRO_FIELDS = [
+  { key: 'upper_arm_length_m', label: 'Upper arm length', unit: 'mm', div: 1000, min: 150, max: 500 },
+  { key: 'upper_arm_diameter_m', label: 'Upper arm diameter', unit: 'mm', div: 1000, min: 40, max: 200 },
+  { key: 'forearm_length_m', label: 'Forearm length', unit: 'mm', div: 1000, min: 150, max: 450 },
+  { key: 'forearm_diameter_m', label: 'Forearm diameter', unit: 'mm', div: 1000, min: 30, max: 150 },
+  { key: 'wrist_diameter_m', label: 'Wrist diameter', unit: 'mm', div: 1000, min: 30, max: 90 },
+  { key: 'hand_length_m', label: 'Hand length', unit: 'mm', div: 1000, min: 120, max: 260 },
+  { key: 'hand_breadth_m', label: 'Hand breadth', unit: 'mm', div: 1000, min: 60, max: 130 },
+  { key: 'middle_finger_length_m', label: 'Middle finger length', unit: 'mm', div: 1000, min: 50, max: 120 },
+  { key: 'shoulder_flexion_max_deg', label: 'Shoulder flexion, max', unit: '°', div: 1, min: 0, max: 220 },
+  { key: 'shoulder_abduction_max_deg', label: 'Shoulder abduction, max', unit: '°', div: 1, min: 0, max: 220 },
+  { key: 'elbow_flexion_max_deg', label: 'Elbow flexion, max', unit: '°', div: 1, min: 0, max: 180 },
+  { key: 'forearm_pronation_max_deg', label: 'Forearm pronation, max', unit: '°', div: 1, min: 0, max: 120 },
+  { key: 'forearm_supination_max_deg', label: 'Forearm supination, max', unit: '°', div: 1, min: 0, max: 120 },
+  { key: 'wrist_flexion_max_deg', label: 'Wrist flexion, max', unit: '°', div: 1, min: 0, max: 100 },
+  { key: 'wrist_extension_max_deg', label: 'Wrist extension, max', unit: '°', div: 1, min: 0, max: 100 },
+  { key: 'wrist_radial_deviation_max_deg', label: 'Wrist radial deviation, max', unit: '°', div: 1, min: 0, max: 60 },
+  { key: 'wrist_ulnar_deviation_max_deg', label: 'Wrist ulnar deviation, max', unit: '°', div: 1, min: 0, max: 80 },
+];
+const STATUS_BADGE = { literature: 'ok', user_supplied: 'ok', background: 'medium', assumed: 'medium',
+                       missing: 'high', computed: 'info', scenario: 'info', simulated: 'info' };
+
+function buildAnthroInputs() {
+  $('anthro-fields').innerHTML = ANTHRO_FIELDS.map((f) =>
+    `<label>${esc(f.label)} (${esc(f.unit)})<input id="an-${f.key}" type="number" min="${f.min}" max="${f.max}" step="any"></label>`).join('');
+}
+function collectAnthro() {
+  const out = {};
+  ANTHRO_FIELDS.forEach((f) => {
+    const el = $(`an-${f.key}`);
+    if (el && el.value.trim() !== '') out[f.key] = parseFloat(el.value) / f.div;
+  });
+  return out;
+}
+function exportBody(format) {
+  const body = buildPayload();
+  const kpa = $('exp-pressure').value.trim();
+  body.anthropometry = collectAnthro();
+  body.budget = {
+    dynamic_factor: parseFloat($('exp-dynamic').value) || 1,
+    mass_cap_kg: parseFloat($('exp-masscap').value) || 10,
+    pressure_limit_kpa: kpa === '' ? null : parseFloat(kpa),
+  };
+  body.include_simulation = $('exp-sim').checked;
+  if (format) body.format = format;
+  return body;
+}
+
+function budgetText(b, unit, d = 3) {
+  if (!b) return '—';
+  const why = esc((b.limiting || []).join(', '));
+  if (b.status === 'infeasible_at_zero') return `0 ${unit} (the unloaded fit already violates: ${why})`;
+  if (b.status === 'capped') return `≥ ${fmt(b.value, d)} ${unit} (search cap, not limiting)`;
+  return `${fmt(b.value, d)} ${unit} (limited by ${why})`;
+}
+
+function renderExport(r) {
+  const b = r.load_budget, h = b.heat;
+  const covB = (s) => `<span class="badge ${s === 'ready' ? 'ok' : s === 'partial' ? 'medium' : 'high'}">${esc(s)}</span>`;
+  const sevB = (s) => `<span class="badge ${s === 'high' ? 'high' : s === 'medium' ? 'medium' : 'info'}">${esc(s)}</span>`;
+  const stB = (s) => `<span class="badge ${STATUS_BADGE[s] || ''}">${esc(s)}</span>`;
+  const val = (v) => (typeof v === 'number' ? fmt(v, 4) : v === null || v === undefined ? '—' : esc(String(v)));
+  const heatTxt = h.status === 'unbounded' ? 'no finite limit in this model'
+    : h.status === 'infeasible_at_zero' ? '0 W (skin already at or above the limit)' : `${fmt(h.max_heat_w, 2)} W`;
+  const massRows = b.mass_by_com.map((m) => `<tr><td class="num">${fmt(m.com_distance_m * 1000, 0)}</td>
+    <td>${budgetText(m, 'kg', 3)}</td><td class="num">${fmt(m.worst_angle_deg, 0)}</td></tr>`).join('');
+  const ev = r.evidence;
+
+  $('export-results').innerHTML = `
+    <div class="block"><h2>Coverage of Phase 2 inputs</h2><div class="table-scroll"><table class="data">
+      <thead><tr><th>Category</th><th>Status</th><th>Items with value</th><th>Caveat</th></tr></thead><tbody>
+      ${r.coverage.map((c) => `<tr><td>${esc(c.title)}</td><td>${covB(c.status)}</td>
+        <td class="num">${c.n_with_value}/${c.n_items}</td><td>${esc(c.caveat)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="hint">"ready" = every item has a literature or user-supplied value. "partial" = placeholders, unverified or computed values. "missing" = nothing available. ${ev.counts.assumed} of ${ev.n_parameters} model constants are placeholders.</p></div>
+
+    <div class="block"><h2>Gaps</h2>${r.gaps.map((g) => `<div class="rec ${esc(g.severity)}">
+      <div>${sevB(g.severity)} ${esc(g.text)}</div></div>`).join('')}</div>
+
+    <div class="block"><h2>Load and heat budgets</h2><div class="table-scroll"><table class="data">
+      <thead><tr><th>Quantity</th><th>Result</th></tr></thead><tbody>
+      <tr><td>Max pull-off force (arm side)</td><td>${budgetText(b.max_pull_force_n, 'N')}</td></tr>
+      <tr><td>Max bending moment (arm side)</td><td>${budgetText(b.max_moment_nm, 'N·m')}</td></tr>
+      <tr><td>Reference arm alone within budget</td><td>${b.reference_arm.arm_alone_within_budget ? 'yes' : '<span class="badge high">no</span>'}</td></tr>
+      <tr><td>Max payload, reference arm</td><td>${budgetText(b.reference_arm.max_payload_kg, 'kg')}</td></tr>
+      <tr><td>Steady skin temperature, no socket / in socket</td><td>${fmt(h.skin_temp_bare_c, 2)} / ${fmt(h.skin_temp_in_socket_steady_c, 2)} °C (limit ${fmt(h.skin_limit_c, 1)})</td></tr>
+      <tr><td>Max heat dissipated in the socket wall</td><td>${heatTxt}</td></tr></tbody></table></div>
+      <h2 style="margin-top:14px">Max total distal mass by centre-of-mass distance</h2>
+      <div class="table-scroll"><table class="data"><thead><tr><th>CoM from socket centre (mm)</th><th>Max mass</th><th>Worst limb angle (°)</th></tr></thead>
+      <tbody>${massRows}</tbody></table></div>
+      <ul class="warnlist">${b.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <p class="hint">${b.n_evaluations} model evaluations.</p></div>
+
+    <div class="block"><details class="plain"><summary>All parameters (${r.parameters.length})</summary>
+      <div class="table-scroll"><table class="data"><thead><tr><th>ID</th><th>Name</th><th>Value</th><th>Unit</th><th>Status</th><th>Used by</th></tr></thead><tbody>
+      ${r.parameters.map((p) => `<tr><td>${esc(p.id)}</td><td>${esc(p.name)}</td><td class="num">${val(p.value)}</td>
+        <td>${esc(p.unit)}</td><td>${stB(p.status)}</td><td>${esc((p.used_by || []).join(', '))}</td></tr>`).join('')}
+      </tbody></table></div></details></div>`;
+}
+
+async function runExportPreview() {
+  if (!validateForm('simulate')) return;
+  const body = exportBody();
+  await withRequest('Building Phase 2 report…', async (signal) => {
+    const r = await api('/api/constraints', { method: 'POST', body, signal });
+    renderExport(r);
+    const missing = r.coverage.filter((c) => c.status === 'missing').length;
+    setStatus('ok', `Phase 2 report ready · ${r.parameters.length} parameters · ${r.gaps.length} gaps · ${missing} input categories still missing`);
+  });
+}
+
+async function downloadExport(format) {
+  if (!validateForm('simulate')) return;
+  const body = exportBody(format);
+  await withRequest('Building Phase 2 export…', async (signal) => {
+    let res;
+    try {
+      res = await fetch(API_BASE + '/api/export', { method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      throw new ApiError('Cannot reach the server. Is "uvicorn main:app" running?');
+    }
+    if (!res.ok) {
+      let d = null;
+      try { d = await res.json(); } catch (_) { /* non-JSON error body */ }
+      throw new ApiError(`${res.status}: ${formatDetail(d && d.detail)}`);
+    }
+    const blob = await res.blob();
+    const m = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+    const name = m ? m[1] : `phase1_report.${format}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setStatus('ok', `Downloaded ${esc(name)}`);
+  });
 }
 
 document.addEventListener('DOMContentLoaded', init);
