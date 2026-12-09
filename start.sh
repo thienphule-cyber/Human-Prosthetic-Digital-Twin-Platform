@@ -109,6 +109,7 @@ print_links() {  # $1 = port
   echo "  API docs  : http://$HOST:$1/docs"
   echo "  Log file  : $LOG_FILE"
   echo "  Stop with : ./stop.sh"
+  if [[ -f data.json ]]; then echo "  Preset    : data.json (loaded into the form)"; fi
 }
 
 # ---------------------------------------------------------------- already running?

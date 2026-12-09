@@ -774,7 +774,7 @@ async function init() {
     $('compare-methods').innerHTML = state.defaults.attachments.map((a) =>
       `<label><input type="checkbox" value="${esc(a.value)}" checked> ${esc(a.value.replace(/_/g, ' '))}</label>`).join('');
     populateForm(state.defaults);
-    setStatus('', 'Ready. Adjust the inputs and press "Run simulation".');
+    await loadPreset();
   } catch (e) {
     $('server-badge').textContent = 'server unreachable';
     $('server-badge').className = 'badge exceeds';
@@ -922,6 +922,71 @@ async function downloadExport(format) {
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     setStatus('ok', `Downloaded ${esc(name)}`);
   });
+}
+
+/* ============================== preset from data.json ============================== */
+function applyPreset(d) {
+  const setNum = (id, v, scale = 1) => {
+    if (typeof v === 'number' && Number.isFinite(v)) $(id).value = round(v * scale, 6);
+  };
+  const L = d.limb || {};
+  setNum('limb-length', L.length_m, 1000);
+  setNum('limb-bone', L.bone_radius_m, 1000);
+  setNum('limb-muscle', L.muscle_thickness_m, 1000);
+  setNum('limb-fat', L.fat_thickness_m, 1000);
+  setNum('limb-skin', L.skin_thickness_m, 1000);
+  setNum('limb-density', L.bone_apparent_density_g_cm3);
+
+  if (d.arm && Array.isArray(d.arm.components) && d.arm.components.length) {
+    $('arm-mode').value = 'custom';
+    state.editors.arm.setRows(d.arm.components);
+  }
+  const s = d.system || {};
+  if (s.attachment && [...$('attachment').options].some((o) => o.value === s.attachment)) $('attachment').value = s.attachment;
+  if (s.liner && [...$('liner').options].some((o) => o.value === s.liner)) $('liner').value = s.liner;
+  setNum('sock-plies', s.sock_plies);
+  setNum('interference', s.interference_mm);
+  setNum('implant-radius', s.implant_radius_mm);
+  setNum('pivot-offset', s.pivot_offset_m, 1000);
+  if (Array.isArray(s.hotspots)) {
+    if (s.hotspots.length) { $('hotspot-mode').value = 'custom'; state.editors.hotspot.setRows(s.hotspots); }
+    else $('hotspot-mode').value = 'none';
+  }
+
+  const m = d.motion || {};
+  if (Array.isArray(m.segments) && m.segments.length) state.editors.segment.setRows(m.segments);
+  setNum('repeat', m.repeat);
+  setNum('dt', m.dt_s);
+  setNum('ramp', m.ramp_s);
+
+  const e = d.environment || {};
+  setNum('ambient', e.ambient_c);
+  setNum('activity', e.activity_multiplier);
+  setNum('dt-thermal', e.dt_thermal_s);
+  setNum('bone-days', e.bone_days);
+  if (typeof e.couple_volume === 'boolean') $('couple-volume').checked = e.couple_volume;
+  if (typeof e.include_bone === 'boolean') $('include-bone').checked = e.include_bone;
+
+  const a = d.anthropometry || {};
+  ANTHRO_FIELDS.forEach((f) => setNum(`an-${f.key}`, a[f.key], f.div));   // SI -> displayed unit
+
+  const b = d.budget || {};
+  setNum('exp-dynamic', b.dynamic_factor);
+  setNum('exp-masscap', b.mass_cap_kg);
+  setNum('exp-pressure', b.pressure_limit_kpa);
+  if (typeof d.include_simulation === 'boolean') $('exp-sim').checked = d.include_simulation;
+  syncForm();
+}
+
+async function loadPreset() {
+  try {
+    const p = await api('/api/preset');
+    if (!p.data) { setStatus('', 'Ready. No data.json found: using defaults.'); return; }
+    applyPreset(p.data);
+    setStatus('ok', `Inputs loaded from ${esc(p.file)}. Review them, then press "Run simulation" or open the Phase 2 export tab.`);
+  } catch (e) {
+    setStatus('error', `Could not load the preset: ${esc(e.message || String(e))}. Using defaults.`);
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);

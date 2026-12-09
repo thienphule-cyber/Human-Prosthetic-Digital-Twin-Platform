@@ -28,6 +28,7 @@ import logging
 import math
 import threading
 import time
+import json
 from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
@@ -63,6 +64,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 APP_VERSION = "0.1.0"
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+PRESET_FILES = [Path(__file__).resolve().parent / n for n in ("data.json", "data_example.json")]
 
 MAX_SAMPLES = 20000                  # motion samples per /simulate request
 MAX_SAMPLES_COMPARE = 6000           # stricter cap for /compare (runs several full pipelines)
@@ -528,6 +530,21 @@ def export_endpoint(req: ExportRequest) -> Response:
         body, media, name = cons_mod.to_zip(report), "application/zip", "phase1_package.zip"
     return Response(content=body, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/preset")
+def preset() -> dict:
+    """Inputs for the form, read from data.json (or data_example.json) in the project root."""
+    for p in PRESET_FILES:
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                raise HTTPException(status_code=422, detail=f"{p.name} is not valid JSON: {e}")
+            if not isinstance(data, dict):
+                raise HTTPException(status_code=422, detail=f"{p.name} must contain a JSON object")
+            return {"file": p.name, "data": data}
+    return {"file": None, "data": None}
 
 
 # ----------------------------------------------------------------------------

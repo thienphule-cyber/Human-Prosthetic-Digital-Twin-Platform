@@ -1,0 +1,71 @@
+{
+  "limb": {
+    "length_m": 0.15,
+    "bone_radius_m": 0.01,
+    "muscle_thickness_m": 0.02,
+    "fat_thickness_m": 0.005,
+    "skin_thickness_m": 0.002,
+    "bone_apparent_density_g_cm3": 1.73
+  },
+  "arm": {
+    "components": [
+      { "name": "socket_shell", "mass_kg": 0.25, "position_m": 0.0, "inertia_cm_kgm2": 0.0 },
+      { "name": "electronics_battery", "mass_kg": 0.2, "position_m": 0.04, "inertia_cm_kgm2": 0.0 },
+      { "name": "wrist_rotator", "mass_kg": 0.15, "position_m": 0.1, "inertia_cm_kgm2": 0.0 },
+      { "name": "hand", "mass_kg": 0.45, "position_m": 0.2, "inertia_cm_kgm2": 0.0 }
+    ]
+  },
+  "system": {
+    "attachment": "pin_lock",
+    "liner": "silicone",
+    "sock_plies": 0,
+    "interference_mm": null,
+    "implant_radius_mm": null,
+    "pivot_offset_m": null,
+    "hotspots": null
+  },
+  "motion": {
+    "segments": [
+      { "duration_s": 60, "angle_deg": 10, "payload_kg": 0.0 },
+      { "duration_s": 60, "angle_deg": 90, "payload_kg": 0.5 },
+      { "duration_s": 60, "angle_deg": 45, "payload_kg": 0.0 }
+    ],
+    "repeat": 2,
+    "dt_s": 0.5,
+    "ramp_s": 2.0
+  },
+  "environment": {
+    "ambient_c": 22,
+    "activity_multiplier": 1.0,
+    "couple_volume": true,
+    "include_bone": true,
+    "dt_thermal_s": 2.0,
+    "bone_days": 365
+  },
+  "anthropometry": {
+    "upper_arm_length_m": 0.33,
+    "upper_arm_diameter_m": 0.095,
+    "forearm_length_m": 0.265,
+    "forearm_diameter_m": 0.08,
+    "wrist_diameter_m": 0.055,
+    "hand_length_m": 0.185,
+    "hand_breadth_m": 0.085,
+    "middle_finger_length_m": 0.08,
+    "shoulder_flexion_max_deg": 180,
+    "shoulder_abduction_max_deg": 180,
+    "elbow_flexion_max_deg": 145,
+    "forearm_pronation_max_deg": 85,
+    "forearm_supination_max_deg": 85,
+    "wrist_flexion_max_deg": 75,
+    "wrist_extension_max_deg": 70,
+    "wrist_radial_deviation_max_deg": 20,
+    "wrist_ulnar_deviation_max_deg": 30
+  },
+  "budget": {
+    "dynamic_factor": 1.0,
+    "mass_cap_kg": 10,
+    "pressure_limit_kpa": null
+  },
+  "include_simulation": true,
+  "format": "zip"
+}
